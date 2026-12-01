@@ -1,6 +1,7 @@
 package com.demo.hopsettle.service;
 
 import com.demo.hopsettle.crypto.HybridCryptoService;
+import com.demo.hopsettle.crypto.PaymentSigner;
 import com.demo.hopsettle.crypto.ServerKeyHolder;
 import com.demo.hopsettle.model.Account;
 import com.demo.hopsettle.model.AccountRepository;
@@ -30,6 +31,7 @@ public class DemoService {
     @Autowired private AccountRepository accounts;
     @Autowired private HybridCryptoService crypto;
     @Autowired private ServerKeyHolder serverKey;
+    @Autowired private PaymentSigner signer;
 
     @PostConstruct
     public void seedAccounts() {
@@ -45,12 +47,13 @@ public class DemoService {
     /**
      * Simulates the sender's phone:
      *   1. Build a PaymentInstruction with a fresh nonce + signedAt timestamp.
-     *   2. Encrypt with the server's public key (hybrid RSA+AES).
-     *   3. Wrap in a MeshPacket with TTL.
+     *   2. Sign it with the sender's own Ed25519 key (proves who sent it).
+     *   3. Encrypt with the server's public key (hybrid RSA+AES).
+     *   4. Wrap in a MeshPacket with TTL.
      *
      * In a real Android app, this exact code (minus the server-side reference)
-     * would run on the phone. The phone would have already cached the server's
-     * public key during a previous online session.
+     * would run on the phone. The phone would hold its own signing key and would
+     * have cached the server's public key during a previous online session.
      */
     public MeshPacket createPacket(String senderVpa, String receiverVpa,
                                    BigDecimal amount, String pin, int ttl) throws Exception {
@@ -62,6 +65,7 @@ public class DemoService {
                 UUID.randomUUID().toString(),       // nonce — guarantees uniqueness
                 Instant.now().toEpochMilli()        // signedAt — for freshness check
         );
+        instruction.setSignature(signer.sign(senderVpa, instruction));
 
         String ciphertext = crypto.encrypt(instruction, serverKey.getPublicKey());
 

@@ -12,7 +12,10 @@ import java.time.Instant;
  */
 @Entity
 @Table(name = "transactions",
-        indexes = { @Index(name = "idx_packet_hash", columnList = "packetHash", unique = true) })
+        indexes = {
+                @Index(name = "idx_packet_hash", columnList = "packetHash", unique = true),
+                @Index(name = "idx_nonce", columnList = "nonce", unique = true)
+        })
 public class Transaction {
 
     @Id
@@ -21,6 +24,9 @@ public class Transaction {
 
     @Column(nullable = false, unique = true, length = 64)
     private String packetHash; // SHA-256 hex of the encrypted packet
+
+    @Column(nullable = false, unique = true, length = 64)
+    private String nonce; // per-payment UUID; a signed intent settles at most once
 
     @Column(nullable = false)
     private String senderVpa;
@@ -56,6 +62,9 @@ public class Transaction {
 
     public String getPacketHash() { return packetHash; }
     public void setPacketHash(String packetHash) { this.packetHash = packetHash; }
+
+    public String getNonce() { return nonce; }
+    public void setNonce(String nonce) { this.nonce = nonce; }
 
     public String getSenderVpa() { return senderVpa; }
     public void setSenderVpa(String senderVpa) { this.senderVpa = senderVpa; }

@@ -131,10 +131,17 @@ public class HybridCryptoService {
      * Why ciphertext and not packetId? Because intermediates can rewrite packetId
      * but cannot forge a valid ciphertext for a different payload. Two delivered
      * copies of the same packet have identical ciphertexts, hence identical hashes.
+     *
+     * We hash the DECODED bytes, not the base64 text. Java's Base64 decoder accepts
+     * input whose '=' padding has been stripped, so two base64 strings that differ
+     * only in padding decode to the same bytes. Hashing the text let a relay strip
+     * the padding to get a different hash for the same payment and settle it twice;
+     * hashing the decoded bytes collapses those back to one key and closes that gap.
      */
     public String hashCiphertext(String base64Ciphertext) throws Exception {
+        byte[] decoded = Base64.getDecoder().decode(base64Ciphertext);
         MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
-        byte[] hash = sha256.digest(base64Ciphertext.getBytes());
+        byte[] hash = sha256.digest(decoded);
         StringBuilder hex = new StringBuilder();
         for (byte b : hash) {
             hex.append(String.format("%02x", b));

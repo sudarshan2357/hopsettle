@@ -1,5 +1,6 @@
 package com.demo.hopsettle.controller;
 
+import com.demo.hopsettle.crypto.HybridCryptoService;
 import com.demo.hopsettle.crypto.ServerKeyHolder;
 import com.demo.hopsettle.metrics.IngestMetrics;
 import com.demo.hopsettle.model.*;
@@ -27,6 +28,7 @@ public class ApiController {
     private static final int DEFAULT_TTL = 5;
 
     @Autowired private ServerKeyHolder serverKey;
+    @Autowired private HybridCryptoService crypto;
     @Autowired private DemoService demo;
     @Autowired private MeshSimulatorService mesh;
     @Autowired private BridgeIngestionService bridge;
@@ -139,6 +141,35 @@ public class ApiController {
         public boolean isDistinctParties() {
             return senderVpa == null || !senderVpa.equals(receiverVpa);
         }
+    }
+
+    /**
+     * Attack demo: craft a payment the way an attacker could — fetch the server's
+     * public key, encrypt a fresh, well-formed payment naming any sender — but
+     * WITHOUT a valid signature, because the attacker doesn't hold that account's
+     * device key. The server must reject it as {@code signature_invalid}, proving
+     * that encryption alone is not proof of origin.
+     */
+    @PostMapping("/demo/impersonate")
+    public ResponseEntity<?> demoImpersonate(@Valid @RequestBody DemoSendRequest req) throws Exception {
+        if (!accountRepo.existsById(req.senderVpa) || !accountRepo.existsById(req.receiverVpa)) {
+            throw new IllegalArgumentException("Unknown account");
+        }
+        PaymentInstruction forged = new PaymentInstruction(
+                req.senderVpa, req.receiverVpa, req.amount, "x",
+                UUID.randomUUID().toString(), System.currentTimeMillis());
+        // Deliberately no valid signature (an attacker cannot produce one).
+        String ciphertext = crypto.encrypt(forged, serverKey.getPublicKey());
+
+        MeshPacket packet = new MeshPacket();
+        packet.setPacketId(UUID.randomUUID().toString());
+        packet.setTtl(1);
+        packet.setCreatedAt(System.currentTimeMillis());
+        packet.setCiphertext(ciphertext);
+
+        BridgeIngestionService.IngestResult r = bridge.ingest(packet, "attacker", 1);
+        metrics.record(r.outcome());
+        return ResponseEntity.ok(r);
     }
 
     // -------------------------------------------------------------- mesh sim

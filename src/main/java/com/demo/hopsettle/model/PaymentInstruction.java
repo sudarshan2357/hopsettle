@@ -23,6 +23,7 @@ public class PaymentInstruction {
     private String pinHash;
     private String nonce;     // UUID, unique per payment intent
     private Long signedAt;    // epoch millis, when sender signed
+    private String signature; // base64 Ed25519 signature by the sender's device key
 
     public PaymentInstruction() {}
 
@@ -53,4 +54,7 @@ public class PaymentInstruction {
 
     public Long getSignedAt() { return signedAt; }
     public void setSignedAt(Long signedAt) { this.signedAt = signedAt; }
+
+    public String getSignature() { return signature; }
+    public void setSignature(String signature) { this.signature = signature; }
 }

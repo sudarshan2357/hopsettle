@@ -39,6 +39,20 @@ public class IdempotencyService {
         return prev == null;
     }
 
+    /**
+     * Release a previously claimed hash so the packet can be retried later.
+     *
+     * The claim is taken before decryption and settlement. If settlement fails for
+     * a <em>transient</em> reason (a database blip, an optimistic-lock conflict),
+     * the packet is not really a duplicate — but without releasing the claim, every
+     * later copy would be dropped as one and the payment would be lost. Only
+     * transient failures release; deterministic rejections (bad decrypt, bad
+     * signature, stale, genuine duplicate) keep the claim.
+     */
+    public void release(String packetHash) {
+        seen.remove(packetHash);
+    }
+
     public int size() {
         return seen.size();
     }

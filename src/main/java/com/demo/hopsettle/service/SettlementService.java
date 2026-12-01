@@ -62,6 +62,7 @@ public class SettlementService {
 
         Transaction tx = new Transaction();
         tx.setPacketHash(packetHash);
+        tx.setNonce(instruction.getNonce());
         tx.setSenderVpa(instruction.getSenderVpa());
         tx.setReceiverVpa(instruction.getReceiverVpa());
         tx.setAmount(amount);
@@ -83,6 +84,7 @@ public class SettlementService {
                                        String bridgeNodeId, int hopCount) {
         Transaction tx = new Transaction();
         tx.setPacketHash(packetHash);
+        tx.setNonce(instruction.getNonce());
         tx.setSenderVpa(instruction.getSenderVpa());
         tx.setReceiverVpa(instruction.getReceiverVpa());
         tx.setAmount(instruction.getAmount());

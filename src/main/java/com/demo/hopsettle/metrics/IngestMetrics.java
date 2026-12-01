@@ -32,7 +32,7 @@ public class IngestMetrics {
 
     public Map<String, Long> snapshot() {
         Map<String, Long> m = new LinkedHashMap<>();
-        for (String k : new String[]{"SETTLED", "DUPLICATE_DROPPED", "INVALID"}) {
+        for (String k : new String[]{"SETTLED", "DUPLICATE_DROPPED", "INVALID", "REJECTED"}) {
             m.put(k, get(k));
         }
         return m;

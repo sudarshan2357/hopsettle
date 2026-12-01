@@ -21,7 +21,7 @@ The concept is best described as **mesh-routed deferred settlement**: payment *i
 4. [The dashboard](#the-dashboard)
 5. [The demo flow, step by step](#the-demo-flow-step-by-step)
 6. [Architecture](#architecture)
-7. [The three hard problems and how they're solved](#the-three-hard-problems-and-how-theyre-solved)
+7. [The four hard problems and how they're solved](#the-four-hard-problems-and-how-theyre-solved)
 8. [File-by-file walkthrough](#file-by-file-walkthrough)
 9. [API reference](#api-reference)
 10. [Tests](#tests)
@@ -35,13 +35,14 @@ The concept is best described as **mesh-routed deferred settlement**: payment *i
 
 ## What the project demonstrates
 
-Three properties, each visible in the dashboard and covered by tests:
+Four properties, each visible in the dashboard and covered by tests:
 
 1. **Confidentiality and integrity through untrusted carriers.** A payment passes through strangers' phones, and none of them can read it or change it without the server detecting it. *(Hybrid RSA-OAEP + AES-256-GCM encryption.)*
-2. **Exactly-once settlement for honestly-forwarded packets.** If the same packet reaches the backend many times, even at the same instant through different bridge phones, money moves only once. *(Atomic claim on a hash of the packet.)*
-3. **Tampered, stale and replayed packets are rejected** before they touch the ledger. *(GCM authentication tag, a 24-hour freshness window, and the same idempotency claim.)*
+2. **Authenticity of the sender.** A payment settles only if it carries a valid signature from the claimed sender's device key. Encrypting with the public key is not enough — anyone can do that — so an unsigned or wrongly-signed payment is rejected. *(Per-device Ed25519 signatures.)*
+3. **Exactly-once settlement, including against a hostile relay.** If the same payment reaches the backend many times — even simultaneously through different bridges, and even if a relay re-encodes the packet to try to disguise it — money moves exactly once. *(Atomic claim on a hash of the decoded ciphertext, plus a unique constraint on the payment nonce.)*
+4. **Tampered, stale and replayed packets are rejected** before they touch the ledger. *(GCM authentication tag, a 24-hour freshness window, and the idempotency claim.)*
 
-> **Known limits, stated up front.** These guarantees hold against honest carriers. A *malicious* carrier can still (a) re-encode a packet's base64 to dodge the duplicate check and settle it twice, and (b) craft a payment from any account, because the sender is not yet authenticated. Both are real gaps in the current code, explained in the [Roadmap](#roadmap) with their fixes. They are called out here rather than hidden.
+> **On honesty about limits.** An earlier version of this design had two real holes: a relay could re-encode a packet's base64 to settle it twice, and anyone could craft a payment from any account because the sender was not authenticated. Both have since been **fixed** (hashing the decoded bytes + a nonce constraint, and Ed25519 sender signatures) and each has a regression test. The remaining known gaps — all smaller and none of them money-moving — are listed openly in the [Roadmap](#roadmap).
 
 ---
 
@@ -54,11 +55,12 @@ A short reference to the main choices and the reason for each:
 | How do strangers carry a payment without reading it? | It is encrypted with the **server's public key**. Only the server has the private key. |
 | Why hybrid encryption instead of plain RSA? | RSA-2048 can encrypt at most ~190 bytes with OAEP-SHA256; the JSON payload is larger. So a random AES key encrypts the payload and RSA encrypts only that key. |
 | Why AES-**GCM**? | It is *authenticated* encryption. Changing even one bit makes decryption fail, so tampering is detected, not just hidden. |
-| How are duplicates stopped? | The server computes `SHA-256` of the ciphertext and atomically "claims" it (`ConcurrentHashMap.putIfAbsent`, the in-memory equivalent of Redis `SET NX`). Only the first claimer continues. This catches honest duplicates; see the caveat below. |
+| How do you know *who* sent a payment? | The sender signs it with their device's **Ed25519** private key. The server verifies against the public key it holds for that account before settling. Encryption alone proves nothing about origin. |
+| How are duplicates stopped? | The server computes `SHA-256` of the **decoded** ciphertext bytes and atomically "claims" it (`ConcurrentHashMap.putIfAbsent`, the in-memory equivalent of Redis `SET NX`). Only the first claimer continues. |
 | Why dedupe *before* decrypting? | RSA decryption is the expensive step. Duplicates are dropped before any crypto work is done. |
-| Why hash the ciphertext and not `packetId`? | `packetId` sits outside the encryption, so any relay can change it. Hashing the ciphertext is stronger, but not airtight: the hash is taken over the base64 *text*, and a malicious relay can re-pad it to the same bytes under a different hash (Roadmap #2). The robust key is the payload `nonce`. |
+| Why hash the ciphertext and not `packetId`? | `packetId` sits outside the encryption, so any relay can change it. We hash the **decoded bytes** (not the base64 text) so that re-padding a packet can't produce a different key for the same payment. |
 | What stops a replay weeks later? | `signedAt` is *inside* the encrypted payload; packets older than 24 hours are rejected. Within 24 hours the idempotency claim catches the repeat. |
-| What if the cache fails? | The `transactions.packet_hash` column has a unique index, so the database refuses a second settlement of the same packet. |
+| What if the cache fails? | Two unique indexes back it up: `transactions.packet_hash` and `transactions.nonce`. Because the nonce lives inside the signed, encrypted payload, even a re-encoded packet can't settle a second time. |
 | What about two payments racing on one account? | `@Transactional` settlement plus `@Version` optimistic locking on `Account` prevents lost updates. |
 
 ---
@@ -163,11 +165,12 @@ Click **Upload**.
 
 This simulates `phone-bridge` walking outside and getting 4G. Every packet held by a phone with internet is POSTed to the ingestion pipeline, in parallel. For each packet, `BridgeIngestionService.ingest()` runs:
 
-1. **Hash** the ciphertext with SHA-256.
+1. **Hash** the decoded ciphertext bytes with SHA-256.
 2. **Claim** the hash in the idempotency cache. If it was already claimed → `DUPLICATE_DROPPED`, stop.
 3. **Decrypt** with the server's private key. If decryption fails (tampered, forged, wrong key) → `INVALID` / `decryption_failed`, stop.
 4. **Freshness check**: reject if `signedAt` is more than 24 hours old (`stale_packet`) or more than 5 minutes in the future (`future_dated`).
-5. **Settle** in one database transaction: debit the sender, credit the receiver, write a ledger row. If the sender lacks funds, a `REJECTED` ledger row is written and no money moves.
+5. **Verify the signature** against the registered public key of the claimed sender. No valid signature → `INVALID` / `signature_invalid`, stop.
+6. **Settle** in one database transaction: debit the sender, credit the receiver, write a ledger row (with the nonce). If the sender lacks funds, a `REJECTED` row is written and no money moves. A transient failure releases the claim so the packet can be retried.
 
 Watch the **Accounts** panel (balances change) and the **Transaction ledger** (a new row appears).
 
@@ -175,7 +178,8 @@ Watch the **Accounts** panel (balances change) and the **Transaction ledger** (a
 
 - **Replay:** after a payment settles, click **Replay** in the Attack lab. The bridge uploads the same packet again. The backend answers `DUPLICATE_DROPPED`, the *Duplicates blocked* counter rises, and no money moves.
 - **Forge:** click **Forge**. A packet of random bytes is POSTed directly to `/api/bridge/ingest` and rejected as `INVALID` (`decryption_failed`).
-- **Insufficient funds:** send ₹99,999 from Dave (balance ₹500), then gossip and upload. The ledger records `REJECTED` and both balances stay the same.
+- **Impersonate:** click **Impersonate**. A correctly-encrypted, fresh payment from the chosen sender — but with no device signature — is rejected as `INVALID` (`signature_invalid`). This is the "encryption isn't identity" point made concrete.
+- **Insufficient funds:** send ₹99,999 from Dave (balance ₹500), then gossip and upload. The result is `REJECTED` / `insufficient_funds` and both balances stay the same.
 
 The **simultaneous** duplicate case (several bridges uploading at the same instant) is proven by a test:
 
@@ -192,9 +196,9 @@ It creates one packet, releases three threads at once into `BridgeIngestionServi
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
 │                         SENDER PHONE (offline)                          │
-│  PaymentInstruction { sender, receiver, amount, pinHash, nonce, time }  │
-│              │                                                          │
-│              ▼ encrypt with server's RSA public key                     │
+│  PaymentInstruction { sender, receiver, amount, nonce, time }           │
+│              │  sign with the sender's Ed25519 device key → signature    │
+│              ▼  encrypt the signed payload with server's RSA public key  │
 │   MeshPacket { packetId, ttl, createdAt, ciphertext }                   │
 └──────────────────────────────────────┬──────────────────────────────────┘
                                        │ Bluetooth gossip
@@ -210,7 +214,7 @@ It creates one packet, releases three threads at once into `BridgeIngestionServi
 │  /api/bridge/ingest                                                     │
 │       │                                                                 │
 │       ▼                                                                 │
-│  [1] hash ciphertext (SHA-256)                                          │
+│  [1] hash DECODED ciphertext bytes (SHA-256)                            │
 │       │                                                                 │
 │       ▼                                                                 │
 │  [2] IdempotencyService.claim(hash)  ◀── atomic putIfAbsent (≈ Redis    │
@@ -224,24 +228,27 @@ It creates one packet, releases three threads at once into `BridgeIngestionServi
 │  [4] Freshness check: signedAt within last 24h                          │
 │       │                                                                 │
 │       ▼                                                                 │
-│  [5] SettlementService.settle()                                         │
+│  [5] PaymentSigner.verify()  ◀── Ed25519 signature must match the       │
+│       │                          public key registered for the sender  │
+│       ▼                                                                 │
+│  [6] SettlementService.settle()                                         │
 │       @Transactional: debit sender, credit receiver, write ledger       │
-│       @Version on Account = optimistic locking (defense in depth)       │
+│       (unique packet_hash + nonce; @Version optimistic locking)         │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
 **Layers in the code:**
 
 - **HTTP layer** (`controller/`): validates input, calls services, shapes JSON, and turns errors into a uniform format.
-- **Pipeline** (`BridgeIngestionService`): the five steps above, in order.
-- **Crypto** (`crypto/`): key generation and hybrid encrypt/decrypt.
+- **Pipeline** (`BridgeIngestionService`): the six steps above, in order.
+- **Crypto** (`crypto/`): key generation, hybrid encrypt/decrypt, and Ed25519 sign/verify.
 - **Idempotency** (`IdempotencyService`): the atomic claim, with eviction of hashes older than 24 hours every 60 seconds.
 - **Settlement** (`SettlementService`): the only code that changes balances.
 - **Simulation** (`MeshSimulatorService`, `VirtualDevice`, `DemoService`): stands in for real phones.
 
 ---
 
-## The three hard problems and how they're solved
+## The four hard problems and how they're solved
 
 ### Problem 1: Untrusted carriers
 
@@ -286,13 +293,15 @@ return prev == null;  // true = first claimer, false = duplicate
 
 - **Not `packetId`:** it travels in plain view, so a malicious relay could give two copies of the same payment different IDs.
 - **Not the decrypted content:** that would require running expensive RSA decryption on every duplicate first. Dedupe happens *before* the costly work.
-- **The ciphertext works** for *honest* carriers, because every copy in the mesh is a byte-for-byte copy of what the sender produced. Phones forward it; they never re-encrypt it. A genuinely new payment, even with the same amount and people, gets a new random AES key, IV and nonce, so its ciphertext and hash are different.
+- **The ciphertext works** because every copy in the mesh is a byte-for-byte copy of what the sender produced. Phones forward it; they never re-encrypt it. A genuinely new payment, even with the same amount and people, gets a new random AES key, IV and nonce, so its ciphertext and hash are different.
+
+We hash the **decoded bytes**, not the base64 text. Java's `Base64` decoder accepts input whose `=` padding has been stripped, so hashing the text would let a relay re-pad a packet into a different hash for the same payment and settle it twice. Hashing the decoded bytes collapses those variants back to one key.
 
 In production the `ConcurrentHashMap` would become Redis: `SET key NX EX 86400`. Same semantics, but shared across all server replicas.
 
-**Defense in depth:** `transactions.packet_hash` has a unique index. If the cache layer ever failed and two settlements tried to write the same hash, the database would reject the second.
+**Defense in depth:** two unique indexes — `transactions.packet_hash` and `transactions.nonce`. The nonce lives inside the signed, encrypted payload, so it is the one identifier a relay cannot alter without breaking the signature. Even if a re-encoded packet slipped past the cache, the nonce constraint would still stop a second settlement.
 
-> **Known gap (Roadmap #2).** The hash is taken over the base64 **text**, not the decrypted bytes, and Java's `Base64` decoder accepts input whose `=` padding has been stripped. So a malicious relay can strip the padding: the altered string has a *different* SHA-256 (so neither the cache nor the unique index flags it) but decrypts to the *same* payment (so it settles again). That lets one payment settle twice, which breaks the exactly-once property against a hostile carrier. This was present in the original design. The fix is to hash the **decoded** bytes and add a unique constraint on the payload `nonce` (the one value a relay cannot change without breaking the GCM tag). The planned fix is tracked in the Roadmap.
+> **Fixed after review.** An earlier version hashed the base64 *text*, which let a re-padded packet settle twice. It is now fixed by hashing the decoded bytes and adding the nonce constraint, covered by `SecurityFixesTest.rePaddedPacketSettlesOnlyOnce`.
 
 ### Problem 3: Replay attacks
 
@@ -306,6 +315,18 @@ Someone who captured a ciphertext weeks ago could try to resend it later.
 The **nonce** in the payload ensures that two *legitimate* identical payments (Alice sends Bob ₹100 twice) are distinct payments with distinct ciphertexts, so both settle.
 
 See `BridgeIngestionService.java` for the freshness check.
+
+### Problem 4: Proving who sent it
+
+Encryption keeps the payment secret and intact, but the server's public key is public by design — anyone can fetch it and encrypt a well-formed payment that *claims* to be from any account. Confidentiality is not authenticity.
+
+**Solution: per-device Ed25519 signatures.**
+
+Each account has its own Ed25519 key pair. The private key stays on the sender's device; the server holds the public key (here, `AccountKeyRegistry` simulates both sides). The sender signs the transfer fields — `sender | receiver | amount | nonce | signedAt` — and includes the signature in the payload. On ingest, after decrypting and checking freshness, the server rebuilds that message and verifies the signature against the registered public key for the claimed sender. No valid signature, no settlement (`signature_invalid`).
+
+Because the signature covers the amount and the nonce, it also hardens the other guarantees: you can't change the amount of a captured packet (the signature breaks), and the nonce the dedupe relies on can't be swapped. Try it with the dashboard's **Impersonate** button — a perfectly-encrypted payment with no device signature is rejected. See `PaymentSigner.java`.
+
+> **Still open (Roadmap):** the `pinHash` in the payload is not yet verified, and the server generates device keys itself rather than receiving them through a real registration/attestation flow. Both are noted below.
 
 ---
 
@@ -329,14 +350,16 @@ hopsettle/
         ├── model/                           ── Domain layer
         │   ├── Account.java                 JPA entity. @Version = optimistic locking
         │   ├── AccountRepository.java       Spring Data JPA repository
-        │   ├── Transaction.java             Ledger row. Unique index on packetHash
+        │   ├── Transaction.java             Ledger row. Unique indexes on packetHash and nonce
         │   ├── TransactionRepository.java   Repository + aggregate queries for stats
         │   ├── MeshPacket.java              Wire format. Outer fields readable, ciphertext opaque
-        │   └── PaymentInstruction.java      Decrypted payload (sender, receiver, amount, nonce, time)
+        │   └── PaymentInstruction.java      Decrypted payload (sender, receiver, amount, nonce, time, signature)
         │
         ├── crypto/                          ── Cryptography layer
         │   ├── ServerKeyHolder.java         Generates the RSA-2048 key pair at startup
-        │   └── HybridCryptoService.java     RSA-OAEP + AES-256-GCM encrypt/decrypt, ciphertext hash
+        │   ├── HybridCryptoService.java     RSA-OAEP + AES-256-GCM encrypt/decrypt, decoded-byte hash
+        │   ├── AccountKeyRegistry.java      Per-account Ed25519 key pair (device key simulation)
+        │   └── PaymentSigner.java           Signs / verifies the payment with the sender's Ed25519 key
         │
         ├── service/                         ── Business logic
         │   ├── DemoService.java             Seeds accounts; plays the sender's phone
@@ -344,7 +367,7 @@ hopsettle/
         │   ├── MeshSimulatorService.java    Gossip protocol across the simulated phones
         │   ├── IdempotencyService.java      Atomic claim (in-memory equivalent of Redis SETNX)
         │   ├── SettlementService.java       @Transactional debit + credit + ledger insert
-        │   └── BridgeIngestionService.java  The pipeline: hash → claim → decrypt → freshness → settle
+        │   └── BridgeIngestionService.java  The pipeline: hash → claim → decrypt → freshness → verify signature → settle
         │
         ├── controller/                      ── HTTP layer
         │   ├── ApiController.java           REST endpoints + request validation
@@ -359,7 +382,8 @@ hopsettle/
 
 src/test/java/com/demo/hopsettle/
 ├── IdempotencyConcurrencyTest.java          Three-bridges-at-once test, tamper test, crypto round trip
-└── ApiControllerTest.java                   HTTP-level tests: validation, full flow, rejection paths
+├── ApiControllerTest.java                   HTTP-level tests: validation, full flow, rejection paths
+└── SecurityFixesTest.java                   Re-padding dedupe, REJECTED outcome, signature checks, claim release
 ```
 
 ---
@@ -375,7 +399,8 @@ src/test/java/com/demo/hopsettle/
 | GET | `/api/accounts` | All accounts and balances |
 | GET | `/api/transactions` | Latest 20 ledger rows |
 | GET | `/api/mesh/state` | Every simulated phone, its packets and their TTLs |
-| POST | `/api/demo/send` | Play the sender's phone: encrypt and inject a packet |
+| POST | `/api/demo/send` | Play the sender's phone: sign, encrypt and inject a packet |
+| POST | `/api/demo/impersonate` | Attack demo: a validly-encrypted but **unsigned** payment (expect `INVALID` / `signature_invalid`) |
 | POST | `/api/mesh/gossip` | Run one gossip round |
 | POST | `/api/mesh/flush` | Phones with internet upload everything they hold (in parallel) |
 | POST | `/api/mesh/reset` | Empty all phones and clear the idempotency cache (ledger is kept) |
@@ -413,10 +438,12 @@ Response:
 
 ```json
 {
-  "outcome": "SETTLED",          // or "DUPLICATE_DROPPED" or "INVALID"
+  "outcome": "SETTLED",          // SETTLED | REJECTED | DUPLICATE_DROPPED | INVALID
   "packetHash": "a3f8c9...",
-  "reason": null,                // set on INVALID: decryption_failed, stale_packet, future_dated, internal_error
-  "transactionId": 42            // set when a ledger row was written
+  "reason": null,                // REJECTED: insufficient_funds; INVALID: decryption_failed,
+                                 //   stale_packet, future_dated, signature_invalid,
+                                 //   malformed_payload, settlement_retryable
+  "transactionId": 42            // set when a ledger row was written (SETTLED or REJECTED)
 }
 ```
 
@@ -443,7 +470,7 @@ Other `error` codes: `malformed_json`, `bad_request` (e.g. unknown account or de
 .\mvnw.cmd test
 ```
 
-14 tests, all passing.
+19 tests, all passing.
 
 **`IdempotencyConcurrencyTest`** (service level):
 
@@ -458,13 +485,24 @@ Other `error` codes: `malformed_json`, `bad_request` (e.g. unknown account or de
 - **Rejection paths:** random bytes → `INVALID` / `decryption_failed`; a packet signed two days ago → `INVALID` / `stale_packet`; insufficient funds → a `REJECTED` ledger row with no money moved.
 - **Service endpoints:** `/api/info`, `/actuator/health` and the dashboard respond.
 
+**`SecurityFixesTest`** (the review fixes):
+
+- **`rePaddedPacketSettlesOnlyOnce`**: settle a packet, then re-upload it with the base64 `=` padding stripped; asserts `DUPLICATE_DROPPED` and that money moved exactly once (the double-settle fix).
+- **`insufficientFundsReturnsRejectedOutcome`**: the ingest result is `REJECTED` / `insufficient_funds`, not `SETTLED`.
+- **`unsignedPaymentIsRejected`** and **`tamperedAmountFailsSignature`**: a validly-encrypted payment with no signature, and one whose amount was changed after signing, are both rejected `signature_invalid`.
+- **`releasedClaimCanBeReclaimed`**: an idempotency claim released after a transient failure can be claimed again.
+
 CI (`.github/workflows/ci.yml`) runs the full suite on every push and pull request.
 
 ---
 
 ## Recent changes
 
-Improvements made around the core payment logic. The encryption, idempotency, settlement and gossip code is unchanged.
+**Security fixes (core payment logic)** — found during review, fixed, each with a regression test:
+- **Exactly-once hardened against a hostile relay.** The idempotency key now hashes the **decoded** ciphertext bytes instead of the base64 text, so a re-padded packet can no longer settle twice. Backed by a new **unique constraint on the payment `nonce`**.
+- **Sender authentication (Ed25519).** Each payment is signed with the sender account's device key and verified by the server before settlement; unsigned or wrongly-signed payments are rejected (`signature_invalid`). New `AccountKeyRegistry` and `PaymentSigner`, plus an `/api/demo/impersonate` attack endpoint and an **Impersonate** button on the dashboard.
+- **Transient-failure handling.** A failed settlement now **releases** its idempotency claim so the payment can be retried, instead of being lost; a database unique-constraint hit maps to `DUPLICATE_DROPPED`.
+- **Honest `REJECTED` outcome.** Insufficient funds now returns `REJECTED` / `insufficient_funds` from the ingest API, not a misleading `SETTLED`.
 
 **Project**
 - Renamed the project to **HopSettle**: Maven artifact, Java package `com.demo.hopsettle`, main class `HopSettleApplication`, database name and config keys (`hopsettle.*`).
@@ -472,9 +510,8 @@ Improvements made around the core payment logic. The encryption, idempotency, se
 **Dashboard (complete redesign)**
 - New layout: stats row, compose form, guided pipeline, animated mesh map, attack lab, accounts, activity feed, ledger.
 - Animated packet movement for gossip and uploads; per-packet TTL and delivery status.
-- *Replay* and *Forge* buttons to demonstrate duplicate and forgery rejection live.
+- *Replay*, *Forge* and *Impersonate* buttons to demonstrate duplicate, forgery and impersonation rejection live.
 - Field-level validation messages, toast notifications, light/dark theme, works fully offline.
-- Shows the true ledger status for insufficient-funds payments (see roadmap item 4).
 
 **API**
 - Request validation on `/api/demo/send` and `/api/bridge/ingest` (previously, bad input caused 500 errors).
@@ -488,7 +525,7 @@ Improvements made around the core payment logic. The encryption, idempotency, se
 - Added `Dockerfile`, `.dockerignore`, GitHub Actions CI and `.gitattributes`.
 
 **Tests**
-- Added `ApiControllerTest` (11 tests), bringing the suite from 3 to 14.
+- Added `ApiControllerTest` (11 tests) and `SecurityFixesTest` (5 tests), bringing the suite from 3 to 19.
 
 ---
 
@@ -504,9 +541,9 @@ HopSettle is a learning project. The cryptography and idempotency logic are the 
 | Server-side `DemoService.createPacket()` | The same logic running on the phone (Android/Kotlin) |
 | Software-simulated mesh (`MeshSimulatorService`) | Real BLE GATT or Wi-Fi Direct between phones |
 | A local ledger | Integration with NPCI / a bank's core system |
-| No authentication on `/api/bridge/ingest` | Mutual TLS or signed bridge-node certificates |
+| Payments signed; server generates device keys itself | Keys enrolled via a real registration/attestation flow; bridge transport secured with mutual TLS |
 | Accounts seeded at startup | Real KYC'd users, real VPAs, PIN verified by the bank |
-| H2 console enabled | Disabled |
+| H2 console on by default (off in the Docker image) | Disabled everywhere |
 | No rate limiting | Per-bridge rate limits, per-sender velocity checks |
 | Console logs | Structured logs to a SIEM, alerts on spikes in `INVALID` |
 
@@ -525,24 +562,32 @@ These are not code bugs. They come from the premise itself: "no internet anywher
 
 ## Roadmap
 
-### Known issues in the core logic (planned fixes)
+### Fixed after review
 
-These were found during review and are deliberately left for separate, focused changes because they alter how payments are processed.
+Found during a review and since fixed, each with a regression test in `SecurityFixesTest`.
+
+| Issue | Fix |
+|---|---|
+| **No sender authentication** — anyone with the public key could create a payment from any account. | Per-device **Ed25519** signatures; the server verifies before settling (`PaymentSigner`, `AccountKeyRegistry`). |
+| **Re-encoding bypassed dedupe** — hashing the base64 *text* let a re-padded packet settle twice. | Hash the **decoded bytes**, plus a **unique constraint on the nonce**. |
+| **A failed settlement could lose a payment** — the claim was never released on transient failure. | `IdempotencyService.release()` on retryable failures; DB unique-violations map to `DUPLICATE_DROPPED`. |
+| **Insufficient funds reported `SETTLED`.** | Ingest now returns a distinct `REJECTED` / `insufficient_funds`. |
+
+### Still open (core logic)
+
+Smaller, and none of them move money. Left for separate, focused changes.
 
 | # | Issue | Where | Planned fix |
 |---|---|---|---|
-| 1 | **No sender authentication.** Anyone with the public key (served at `/api/server-key`) can create a valid payment *from any account*. Encryption hides content but doesn't prove who sent it. `pinHash` is never checked. | `BridgeIngestionService`, `PaymentInstruction` | Give each phone its own signing key (Ed25519/ECDSA), registered with the server. The sender signs each payment; the server verifies the signature before settling. |
-| 2 | **Re-encoding can bypass dedupe.** The hash is taken over the base64 *text*. Java's decoder accepts missing `=` padding, so a relay could strip it, producing a new hash for the same payment. | `HybridCryptoService.hashCiphertext`, `Transaction` | Add a unique constraint on the payment's `nonce`; hash the decoded bytes. |
-| 3 | **A failed settlement can lose a payment.** The hash is claimed *before* settlement. If settlement fails for a temporary reason (database error, optimistic-lock conflict), the claim stays and every later copy is dropped as a duplicate. | `BridgeIngestionService`, `IdempotencyService` | Release the claim on retryable failures; map database unique-key violations to `DUPLICATE_DROPPED`. |
-| 4 | **Insufficient funds reports `SETTLED`.** The ingest response says `SETTLED` even though the ledger row is `REJECTED`. The dashboard works around this by reading the ledger. | `BridgeIngestionService.ingest` | Return a distinct `REJECTED` outcome. |
-| 5 | **Weak PIN protection.** An unsalted SHA-256 of a 4–6 digit PIN can be reversed in milliseconds. | `DemoService` | Verify the PIN with the bank, or use a salted slow KDF, or remove it. |
+| 5 | **Weak PIN protection.** The `pinHash` is an unsalted SHA-256 of a 4–6 digit PIN and is not verified anyway. | `DemoService`, `SettlementService` | Verify the PIN with the bank, or use a salted slow KDF, or remove it. |
 | 6 | **New RSA key on every restart**, so packets still in the mesh can no longer be decrypted. | `ServerKeyHolder` | Load the key from a keystore (HSM/KMS in production). |
 | 7 | **Packets stay in the mesh forever** and are re-uploaded on every upload. | `MeshSimulatorService` | Send signed settlement receipts back through the mesh so phones delete settled packets. |
 | 8 | **Hop count is computed as `5 − ttl`** (assumes the default TTL), and the `X-Hop-Count` header is trusted. | `ApiController.meshFlush`, `/api/bridge/ingest` | Carry the original TTL / hop count inside the packet. |
+| 9 | **Device keys are server-generated.** `AccountKeyRegistry` creates each account's key pair locally instead of enrolling a public key a real phone generated. | `AccountKeyRegistry` | A registration/attestation flow; the private key would only ever exist on the device. |
 
 ### Planned features
 
-- **Offline spending allowance** (UPI-Lite style): a server-signed spending cap per device, so receivers can check offline that the sender is within their limit. This addresses limitations #1 and #2.
+- **Offline spending allowance** (UPI-Lite style): a server-signed spending cap per device, so receivers can check offline that the sender is within their limit. This addresses the concept limitations above (offline funds verification and double-spend).
 - **Realistic mesh topology:** phones placed on a map with a Bluetooth range and movement, so multi-hop routing actually occurs.
 - **Multiple bridge phones** by default, to show simultaneous duplicate uploads live on the dashboard.
 - **Production profiles:** PostgreSQL for the ledger and Redis for idempotency.

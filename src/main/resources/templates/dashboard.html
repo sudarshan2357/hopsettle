@@ -414,7 +414,7 @@ footer a { color: var(--text-2); }
         <div class="card stat" style="--accent: var(--danger)">
             <div class="label">Invalid rejected</div>
             <div class="value" id="sInvalid">0</div>
-            <div class="sub">tampered · stale · forged</div>
+            <div class="sub">tampered · stale · unsigned</div>
         </div>
         <div class="card stat" style="--accent: var(--danger)">
             <div class="label">Insufficient funds</div>
@@ -519,6 +519,10 @@ footer a { color: var(--text-2); }
                     <div class="lab-item">
                         <div><div class="t">Forge a packet</div><div class="d">POST random bytes to the ingest API → invalid</div></div>
                         <button class="btn btn-ghost" id="forgeBtn">Forge</button>
+                    </div>
+                    <div class="lab-item">
+                        <div><div class="t">Impersonate a sender</div><div class="d">Validly encrypt a payment from any account, but with no signature → rejected</div></div>
+                        <button class="btn btn-ghost" id="impersonateBtn">Impersonate</button>
                     </div>
                     <div class="lab-item" style="border-top:1px solid var(--border);padding-top:12px;margin-top:2px">
                         <div><div class="t">Reset mesh</div><div class="d">Clears phones + idempotency cache. Ledger is kept.</div></div>
@@ -1071,14 +1075,10 @@ async function upload(isReplay) {
         sleep(i * 120).then(() => fly(state.positions[b.deviceId], SERVER, "up", 650)))));
 
     const r = await api("/api/mesh/flush", { method: "POST" });
-    // The pipeline reports outcome SETTLED even when the ledger row is REJECTED
-    // (insufficient funds), so look up the real ledger status by transaction id.
-    const ledger = await api("/api/transactions").catch(() => []);
-    const statusById = Object.fromEntries(ledger.map(t => [t.id, t.status]));
     let ok = 0, dup = 0, bad = 0;
     for (const res of r.results) {
         state.uploaded.add(res.packetId);
-        if (res.outcome === "SETTLED" && statusById[res.transactionId] === "REJECTED") {
+        if (res.outcome === "REJECTED") {
             bad++;
             logEvent("bad", `<b>REJECTED</b> · packet <span class="mono">${esc(res.packetId)}</span> · sender has insufficient funds · ledger #${res.transactionId}`);
         } else if (res.outcome === "SETTLED") {
@@ -1117,6 +1117,25 @@ $("#forgeBtn").addEventListener("click", (ev) => busy(ev.currentTarget, async ()
     flashServer(r.outcome === "INVALID" ? "bad" : "ok", r.outcome === "INVALID" ? "forgery rejected" : r.outcome);
     logEvent(r.outcome === "INVALID" ? "bad" : "warn", `Forged packet from <b>attacker</b> → <b>${esc(r.outcome)}</b>`, r.reason || "");
     toast(r.outcome === "INVALID" ? "Forgery rejected" : "Unexpected result", r.reason || r.outcome, r.outcome === "INVALID" ? "ok" : "bad");
+    await refresh();
+}));
+
+$("#impersonateBtn").addEventListener("click", (ev) => busy(ev.currentTarget, async () => {
+    // An attacker encrypts a well-formed, fresh payment from someone else's account
+    // using the public server key, but cannot produce that account's signature.
+    const sender = $("#senderVpa").value, receiver = $("#receiverVpa").value;
+    await fly({ x: 566, y: 290 }, SERVER, "", 600);
+    const r = await api("/api/demo/impersonate", {
+        method: "POST",
+        body: JSON.stringify({ senderVpa: sender, receiverVpa: receiver, amount: 500, pin: "0000" }),
+    });
+    const blocked = r.outcome === "INVALID" && r.reason === "signature_invalid";
+    flashServer(blocked ? "bad" : "ok", blocked ? "forged signature rejected" : r.outcome);
+    logEvent(blocked ? "bad" : "warn",
+        `Impersonation: payment "from" <b>${esc(sender)}</b> with no valid signature → <b>${esc(r.outcome)}</b>`, r.reason || "");
+    toast(blocked ? "Impersonation blocked" : "Unexpected result",
+        blocked ? "Encryption isn't proof of identity — the unsigned payment was rejected." : (r.reason || r.outcome),
+        blocked ? "ok" : "bad");
     await refresh();
 }));
 
