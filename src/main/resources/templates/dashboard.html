@@ -1,0 +1,1153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HopSettle — Demo</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230ea5e9'/%3E%3Ccircle cx='8' cy='22' r='3.5' fill='white'/%3E%3Ccircle cx='16' cy='12' r='3.5' fill='white'/%3E%3Ccircle cx='24' cy='20' r='3.5' fill='%2334d399'/%3E%3Cpath d='M8 22 16 12 24 20' stroke='white' stroke-width='2' fill='none'/%3E%3C/svg%3E">
+<style>
+/* ======================================================================
+   Design tokens
+   ====================================================================== */
+:root {
+    --bg: #0a0e16;
+    --surface: #111724;
+    --surface-2: #161e2e;
+    --surface-3: #1c2639;
+    --border: #232e44;
+    --border-strong: #324059;
+    --text: #e6ebf4;
+    --text-2: #a9b4c8;
+    --muted: #76829a;
+
+    --hop: #38bdf8;          /* brand: packets hopping */
+    --hop-soft: rgba(56, 189, 248, .14);
+    --on-hop: #04121c;
+    --settle: #34d399;       /* brand: money settled */
+    --settle-soft: rgba(52, 211, 153, .14);
+    --packet: #a78bfa;
+    --packet-soft: rgba(167, 139, 250, .16);
+    --warn: #fbbf24;
+    --warn-soft: rgba(251, 191, 36, .14);
+    --danger: #f87171;
+    --danger-soft: rgba(248, 113, 113, .14);
+
+    --zone-basement: rgba(148, 163, 184, .05);
+    --zone-street: rgba(52, 211, 153, .07);
+    --edge: rgba(148, 163, 184, .16);
+
+    --radius: 14px;
+    --radius-sm: 9px;
+    --shadow: 0 1px 0 rgba(255,255,255,.03) inset, 0 8px 24px rgba(0,0,0,.25);
+    --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, "Cascadia Code", "SF Mono", Consolas, "Liberation Mono", monospace;
+    color-scheme: dark;
+}
+:root[data-theme="light"] {
+    --bg: #f4f6fa;
+    --surface: #ffffff;
+    --surface-2: #f6f8fb;
+    --surface-3: #eef2f7;
+    --border: #e2e7ef;
+    --border-strong: #cdd5e1;
+    --text: #0f172a;
+    --text-2: #334155;
+    --muted: #64748b;
+    --hop: #0284c7;
+    --hop-soft: rgba(2, 132, 199, .10);
+    --on-hop: #ffffff;
+    --settle: #059669;
+    --settle-soft: rgba(5, 150, 105, .10);
+    --packet: #7c3aed;
+    --packet-soft: rgba(124, 58, 237, .10);
+    --warn: #b45309;
+    --warn-soft: rgba(217, 119, 6, .12);
+    --danger: #dc2626;
+    --danger-soft: rgba(220, 38, 38, .10);
+    --zone-basement: rgba(100, 116, 139, .06);
+    --zone-street: rgba(5, 150, 105, .07);
+    --edge: rgba(100, 116, 139, .22);
+    --shadow: 0 1px 2px rgba(15,23,42,.04), 0 6px 18px rgba(15,23,42,.06);
+    color-scheme: light;
+}
+
+/* ======================================================================
+   Base
+   ====================================================================== */
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.5 var(--font);
+    -webkit-font-smoothing: antialiased;
+}
+.wrap { max-width: 1320px; margin: 0 auto; padding: 0 20px 48px; }
+h1, h2, h3 { margin: 0; font-weight: 650; letter-spacing: -.01em; }
+.mono { font-family: var(--mono); }
+.muted { color: var(--muted); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--hop); outline-offset: 2px; }
+
+/* ======================================================================
+   Top bar
+   ====================================================================== */
+.topbar {
+    position: sticky; top: 0; z-index: 20;
+    background: color-mix(in srgb, var(--bg) 85%, transparent);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 22px;
+}
+.topbar-inner {
+    max-width: 1320px; margin: 0 auto; padding: 12px 20px;
+    display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+}
+.brand { display: flex; align-items: center; gap: 12px; margin-right: auto; }
+.brand-mark {
+    width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center;
+    background: linear-gradient(135deg, var(--hop), var(--settle));
+}
+.brand h1 { font-size: 18px; }
+.brand p { margin: 0; font-size: 12px; color: var(--muted); }
+.chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 5px 10px; border-radius: 999px; font-size: 12px;
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2);
+    white-space: nowrap;
+}
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.live .dot { background: var(--settle); box-shadow: 0 0 0 0 var(--settle); animation: ping 2s infinite; }
+.down .dot { background: var(--danger); }
+@keyframes ping { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--settle) 60%, transparent); } 100% { box-shadow: 0 0 0 8px transparent; } }
+.icon-btn {
+    width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center;
+    background: var(--surface-2); border: 1px solid var(--border); cursor: pointer; color: var(--text-2);
+}
+.icon-btn:hover { border-color: var(--border-strong); color: var(--text); }
+
+/* ======================================================================
+   Cards & layout
+   ====================================================================== */
+.card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.card-h {
+    display: flex; align-items: center; gap: 10px; justify-content: space-between;
+    padding: 14px 18px; border-bottom: 1px solid var(--border);
+}
+.card-h h2 { font-size: 14px; display: flex; align-items: center; gap: 8px; }
+.card-h h2 svg { color: var(--muted); }
+.card-b { padding: 16px 18px; }
+.layout { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 18px; align-items: start; }
+.side { display: grid; gap: 18px; }
+.main { display: grid; gap: 18px; min-width: 0; }
+.split { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 18px; align-items: start; }
+@media (max-width: 1100px) { .split { grid-template-columns: 1fr; } }
+@media (max-width: 980px) { .layout { grid-template-columns: 1fr; } }
+
+/* ======================================================================
+   Stats row
+   ====================================================================== */
+.stats {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 12px; margin-bottom: 18px;
+}
+.stat { padding: 14px 16px; position: relative; overflow: hidden; }
+.stat .label { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.stat .value { font-size: 24px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.stat .sub { font-size: 11.5px; color: var(--muted); }
+.stat::after {
+    content: ""; position: absolute; inset: auto 0 0 0; height: 2px; background: var(--accent, var(--border));
+    opacity: .9;
+}
+.stat.bump .value { animation: bump .5s ease; }
+@keyframes bump { 40% { transform: scale(1.06); } }
+
+/* ======================================================================
+   Forms & buttons
+   ====================================================================== */
+.field { display: grid; gap: 6px; margin-bottom: 14px; }
+.field > label { font-size: 12px; font-weight: 600; color: var(--text-2); }
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.input, .select {
+    width: 100%; height: 38px; padding: 0 12px; border-radius: var(--radius-sm);
+    background: var(--surface-2); border: 1px solid var(--border); outline: none;
+    transition: border-color .15s, box-shadow .15s;
+}
+.input:focus, .select:focus { border-color: var(--hop); box-shadow: 0 0 0 3px var(--hop-soft); }
+.input.err, .select.err { border-color: var(--danger); box-shadow: 0 0 0 3px var(--danger-soft); }
+.ferr { color: var(--danger); font-size: 12px; min-height: 0; }
+.ferr:empty { display: none; }
+.amount-wrap { position: relative; }
+.amount-wrap span { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); }
+.amount-wrap .input { padding-left: 26px; font-variant-numeric: tabular-nums; }
+.quick { display: flex; gap: 6px; flex-wrap: wrap; }
+.quick button {
+    padding: 3px 10px; border-radius: 999px; font-size: 12px; cursor: pointer;
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2);
+}
+.quick button:hover { border-color: var(--hop); color: var(--hop); }
+.swap {
+    width: 100%; display: flex; align-items: center; gap: 8px; margin: -4px 0 10px;
+    color: var(--muted); font-size: 12px;
+}
+.swap::before, .swap::after { content: ""; height: 1px; background: var(--border); flex: 1; }
+.swap button { background: none; border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; cursor: pointer; color: var(--text-2); font-size: 12px; }
+.swap button:hover { border-color: var(--hop); color: var(--hop); }
+
+.btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    height: 38px; padding: 0 16px; border-radius: var(--radius-sm); cursor: pointer;
+    font-weight: 600; border: 1px solid transparent; transition: transform .06s, filter .15s, background .15s;
+    white-space: nowrap;
+}
+.btn:active { transform: translateY(1px); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn-primary { background: var(--hop); color: var(--on-hop); }
+.btn-primary:hover:not(:disabled) { filter: brightness(1.08); }
+.btn-ghost { background: var(--surface-2); border-color: var(--border); color: var(--text); }
+.btn-ghost:hover:not(:disabled) { border-color: var(--border-strong); }
+.btn-danger { background: transparent; border-color: color-mix(in srgb, var(--danger) 45%, transparent); color: var(--danger); }
+.btn-danger:hover:not(:disabled) { background: var(--danger-soft); }
+.btn-block { width: 100%; }
+.btn .spin { width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ======================================================================
+   Pipeline stepper
+   ====================================================================== */
+.steps { display: grid; gap: 10px; }
+.step {
+    display: grid; grid-template-columns: 30px 1fr auto; gap: 12px; align-items: center;
+    padding: 10px 12px; border-radius: 11px; border: 1px solid var(--border); background: var(--surface-2);
+    transition: border-color .2s, background .2s;
+}
+.step .n {
+    width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+    font-weight: 700; font-size: 13px; background: var(--surface-3); color: var(--text-2);
+}
+.step .t { font-weight: 600; font-size: 13px; }
+.step .d { font-size: 12px; color: var(--muted); }
+.step.next { border-color: var(--hop); background: var(--hop-soft); }
+.step.next .n { background: var(--hop); color: var(--on-hop); }
+.step.done .n { background: var(--settle-soft); color: var(--settle); }
+.step .btn { height: 32px; padding: 0 12px; font-size: 13px; }
+
+/* ======================================================================
+   Mesh visualisation
+   ====================================================================== */
+.mesh-svg { width: 100%; height: auto; display: block; }
+.zone-label { font: 600 10.5px var(--font); letter-spacing: .08em; fill: var(--muted); }
+.edge { stroke: var(--edge); stroke-width: 1; }
+.uplink { stroke: var(--settle); stroke-width: 1.5; stroke-dasharray: 5 6; opacity: .6; animation: dash 1.2s linear infinite; }
+@keyframes dash { to { stroke-dashoffset: -22; } }
+.node-ring { fill: var(--surface-2); stroke: var(--border-strong); stroke-width: 1.5; transition: stroke .3s; }
+.node.holding .node-ring { stroke: var(--packet); stroke-width: 2.5; }
+.node.online .node-ring { stroke: var(--settle); stroke-width: 2.5; }
+.node.online.holding .node-ring { stroke: var(--settle); }
+.node-halo { fill: var(--packet); opacity: 0; transition: opacity .3s; }
+.node.holding .node-halo { opacity: .14; }
+.node.online.holding .node-halo { fill: var(--settle); }
+.node-glyph { fill: none; stroke: var(--text-2); stroke-width: 1.6; }
+.node-label { font: 600 12px var(--font); fill: var(--text); text-anchor: middle; }
+.node-sub { font: 11px var(--font); fill: var(--muted); text-anchor: middle; }
+.badge-c { fill: var(--packet); }
+.node.online .badge-c { fill: var(--settle); }
+.badge-t { font: 700 11px var(--font); fill: #fff; text-anchor: middle; dominant-baseline: central; }
+.server-box { fill: var(--surface-2); stroke: var(--border-strong); stroke-width: 1.5; transition: stroke .3s, fill .3s; }
+.server.flash-ok .server-box { stroke: var(--settle); fill: var(--settle-soft); }
+.server.flash-dup .server-box { stroke: var(--warn); fill: var(--warn-soft); }
+.server.flash-bad .server-box { stroke: var(--danger); fill: var(--danger-soft); }
+.flying { fill: var(--packet); filter: drop-shadow(0 0 4px var(--packet)); }
+.flying.up { fill: var(--settle); filter: drop-shadow(0 0 4px var(--settle)); }
+
+.packets { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 18px 16px; }
+.pchip {
+    display: inline-flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: 8px;
+    background: var(--packet-soft); color: var(--text); font-size: 12px; border: 1px solid color-mix(in srgb, var(--packet) 30%, transparent);
+}
+.pchip b { font-family: var(--mono); font-weight: 600; color: var(--packet); }
+.pchip.uploaded { background: var(--settle-soft); border-color: color-mix(in srgb, var(--settle) 30%, transparent); }
+.pchip.uploaded b { color: var(--settle); }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+
+/* ======================================================================
+   Balances
+   ====================================================================== */
+.acct { display: grid; grid-template-columns: 34px 1fr auto; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.acct:last-child { border-bottom: 0; }
+.avatar { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 13px; color: #fff; }
+.acct .name { font-weight: 600; font-size: 13px; }
+.acct .vpa { font-size: 12px; color: var(--muted); font-family: var(--mono); }
+.acct .bar { height: 4px; border-radius: 4px; background: var(--surface-3); margin-top: 6px; overflow: hidden; }
+.acct .bar span { display: block; height: 100%; background: linear-gradient(90deg, var(--hop), var(--settle)); border-radius: 4px; transition: width .6s ease; }
+.acct .bal { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.delta { display: block; font-size: 11.5px; font-weight: 600; opacity: 0; transition: opacity .3s; }
+.delta.show { opacity: 1; }
+.delta.pos { color: var(--settle); }
+.delta.neg { color: var(--danger); }
+
+/* ======================================================================
+   Ledger table
+   ====================================================================== */
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; padding: 10px 14px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+td { padding: 11px 14px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+tbody tr { transition: background .15s; }
+tbody tr:hover { background: var(--surface-2); }
+tr.fresh { animation: fresh 2.4s ease; }
+@keyframes fresh { 0% { background: var(--hop-soft); } 100% { background: transparent; } }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+.pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 650; }
+.pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.pill.SETTLED { color: var(--settle); background: var(--settle-soft); }
+.pill.REJECTED, .pill.INVALID { color: var(--danger); background: var(--danger-soft); }
+.pill.DUPLICATE_DROPPED { color: var(--warn); background: var(--warn-soft); }
+.arrow { color: var(--muted); margin: 0 4px; }
+.empty { text-align: center; color: var(--muted); padding: 30px 12px; }
+.empty svg { display: block; margin: 0 auto 8px; opacity: .6; }
+
+/* ======================================================================
+   Activity feed
+   ====================================================================== */
+.feed { max-height: 330px; overflow-y: auto; }
+.ev { display: grid; grid-template-columns: 26px 1fr auto; gap: 10px; padding: 9px 18px; border-bottom: 1px solid var(--border); align-items: start; }
+.ev:last-child { border-bottom: 0; }
+.ev .ic { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; font-size: 13px; }
+.ev .tx { font-size: 13px; }
+.ev .tx small { display: block; color: var(--muted); font-family: var(--mono); font-size: 11.5px; word-break: break-all; }
+.ev .tm { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ev.info .ic { background: var(--hop-soft); color: var(--hop); }
+.ev.ok .ic { background: var(--settle-soft); color: var(--settle); }
+.ev.warn .ic { background: var(--warn-soft); color: var(--warn); }
+.ev.bad .ic { background: var(--danger-soft); color: var(--danger); }
+.ev.new { animation: fresh 1.6s ease; }
+
+/* ======================================================================
+   Attack lab
+   ====================================================================== */
+.lab { display: grid; gap: 10px; }
+.lab-item { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; }
+.lab-item .t { font-weight: 600; font-size: 13px; }
+.lab-item .d { font-size: 12px; color: var(--muted); }
+.lab-item .btn { height: 32px; font-size: 13px; padding: 0 12px; }
+
+/* ======================================================================
+   Toasts
+   ====================================================================== */
+.toasts { position: fixed; right: 18px; bottom: 18px; display: grid; gap: 10px; z-index: 50; width: min(360px, calc(100vw - 36px)); }
+.toast {
+    display: block; padding: 11px 14px 11px 16px; border-radius: 12px;
+    background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--hop);
+    box-shadow: 0 10px 30px rgba(0,0,0,.3); font-size: 13px; line-height: 1.45;
+    animation: tin .25s ease;
+}
+.toast.ok { border-left-color: var(--settle); }
+.toast.warn { border-left-color: var(--warn); }
+.toast.bad { border-left-color: var(--danger); }
+.toast b { display: block; margin-bottom: 2px; }
+@keyframes tin { from { opacity: 0; transform: translateY(8px); } }
+
+footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: center; }
+footer a { color: var(--text-2); }
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+<body>
+
+<!-- ==================================================================
+     Top bar
+     ================================================================== -->
+<header class="topbar">
+    <div class="topbar-inner">
+        <div class="brand">
+            <div class="brand-mark" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 32 32"><circle cx="7" cy="23" r="3.5" fill="#fff"/><circle cx="16" cy="11" r="3.5" fill="#fff"/><circle cx="25" cy="21" r="3.5" fill="#fff"/><path d="M7 23 16 11 25 21" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round"/></svg>
+            </div>
+            <div>
+                <h1>HopSettle</h1>
+                <p>Mesh-routed deferred settlement · live demo</p>
+            </div>
+        </div>
+        <span class="chip" title="Server RSA public-key fingerprint (SHA-256, first 8 bytes). Changes on every restart.">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="15" r="4"/><path d="m10.85 12.15 8.65-8.65M18 5l2 2M15 8l2 2"/></svg>
+            <span class="mono" id="fp">····:····:····:····</span>
+        </span>
+        <span class="chip" id="ver">v—</span>
+        <span class="chip" id="conn"><span class="dot"></span><span id="connText">Connecting…</span></span>
+        <button class="icon-btn" id="themeBtn" title="Toggle light / dark theme" aria-label="Toggle theme">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+        </button>
+    </div>
+</header>
+
+<div class="wrap">
+
+    <!-- ==================================================================
+         Stats
+         ================================================================== -->
+    <section class="stats" aria-label="Key figures">
+        <div class="card stat" style="--accent: var(--settle)">
+            <div class="label">Settled volume</div>
+            <div class="value" id="sVolume">₹0</div>
+            <div class="sub" id="sSettled">0 payments</div>
+        </div>
+        <div class="card stat" style="--accent: var(--packet)">
+            <div class="label">Packets in mesh</div>
+            <div class="value" id="sPackets">0</div>
+            <div class="sub" id="sCopies">0 copies across devices</div>
+        </div>
+        <div class="card stat" style="--accent: var(--warn)">
+            <div class="label">Duplicates blocked</div>
+            <div class="value" id="sDup">0</div>
+            <div class="sub">idempotency gate</div>
+        </div>
+        <div class="card stat" style="--accent: var(--danger)">
+            <div class="label">Invalid rejected</div>
+            <div class="value" id="sInvalid">0</div>
+            <div class="sub">tampered · stale · forged</div>
+        </div>
+        <div class="card stat" style="--accent: var(--danger)">
+            <div class="label">Insufficient funds</div>
+            <div class="value" id="sRejected">0</div>
+            <div class="sub">recorded as REJECTED</div>
+        </div>
+        <div class="card stat" style="--accent: var(--hop)">
+            <div class="label">Idempotency cache</div>
+            <div class="value" id="sCache">0</div>
+            <div class="sub">packet hashes remembered</div>
+        </div>
+    </section>
+
+    <div class="layout">
+
+        <!-- ==============================================================
+             Left column
+             ============================================================== -->
+        <aside class="side">
+
+            <!-- Compose -->
+            <section class="card">
+                <div class="card-h">
+                    <h2><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>Compose payment</h2>
+                    <span class="chip">sender's phone · offline</span>
+                </div>
+                <form class="card-b" id="sendForm" novalidate>
+                    <div class="field">
+                        <label for="senderVpa">From</label>
+                        <select class="select" id="senderVpa"></select>
+                        <div class="ferr" data-for="senderVpa"></div>
+                    </div>
+                    <div class="swap"><button type="button" id="swapBtn" title="Swap sender and receiver">⇅ swap</button></div>
+                    <div class="field">
+                        <label for="receiverVpa">To</label>
+                        <select class="select" id="receiverVpa"></select>
+                        <div class="ferr" data-for="receiverVpa"></div>
+                    </div>
+                    <div class="field">
+                        <label for="amount">Amount</label>
+                        <div class="amount-wrap"><span>₹</span><input class="input" id="amount" type="number" inputmode="decimal" min="0.01" step="0.01" value="500"></div>
+                        <div class="quick">
+                            <button type="button" data-amt="100">₹100</button>
+                            <button type="button" data-amt="500">₹500</button>
+                            <button type="button" data-amt="1000">₹1,000</button>
+                            <button type="button" data-amt="2500">₹2,500</button>
+                        </div>
+                        <div class="ferr" data-for="amount"></div>
+                    </div>
+                    <div class="field">
+                        <label for="pin">UPI PIN</label>
+                        <input class="input mono" id="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="6" value="1234">
+                        <div class="ferr" data-for="pin"></div>
+                    </div>
+                    <div class="ferr" data-for="_form" style="margin-bottom:10px"></div>
+                    <button class="btn btn-primary btn-block" type="submit" id="sendBtn">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                        Encrypt &amp; inject into mesh
+                    </button>
+                    <p class="muted" style="font-size:12px;margin:10px 0 0">
+                        Encrypted with the server's public key (RSA-OAEP + AES-256-GCM). Phones relaying it can't read or alter it.
+                    </p>
+                </form>
+            </section>
+
+            <!-- Pipeline -->
+            <section class="card">
+                <div class="card-h">
+                    <h2><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h10M4 18h6"/></svg>Pipeline</h2>
+                    <span class="chip" id="roundChip">0 gossip rounds</span>
+                </div>
+                <div class="card-b steps">
+                    <div class="step" id="step1">
+                        <div class="n">1</div>
+                        <div><div class="t">Inject</div><div class="d">Compose a payment above</div></div>
+                        <span></span>
+                    </div>
+                    <div class="step" id="step2">
+                        <div class="n">2</div>
+                        <div><div class="t">Gossip</div><div class="d">Packets hop phone to phone over Bluetooth</div></div>
+                        <button class="btn btn-ghost" id="gossipBtn">Run round</button>
+                    </div>
+                    <div class="step" id="step3">
+                        <div class="n">3</div>
+                        <div><div class="t">Upload</div><div class="d">Bridge walks outside, hits 4G, POSTs to backend</div></div>
+                        <button class="btn btn-ghost" id="flushBtn">Upload</button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Attack lab -->
+            <section class="card">
+                <div class="card-h">
+                    <h2><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 4 5v6c0 5 3.5 9.5 8 11 4.5-1.5 8-6 8-11V5z"/></svg>Attack lab</h2>
+                    <span class="chip">should all fail</span>
+                </div>
+                <div class="card-b lab">
+                    <div class="lab-item">
+                        <div><div class="t">Replay an upload</div><div class="d">Re-send what the bridge already delivered → duplicate</div></div>
+                        <button class="btn btn-ghost" id="replayBtn">Replay</button>
+                    </div>
+                    <div class="lab-item">
+                        <div><div class="t">Forge a packet</div><div class="d">POST random bytes to the ingest API → invalid</div></div>
+                        <button class="btn btn-ghost" id="forgeBtn">Forge</button>
+                    </div>
+                    <div class="lab-item" style="border-top:1px solid var(--border);padding-top:12px;margin-top:2px">
+                        <div><div class="t">Reset mesh</div><div class="d">Clears phones + idempotency cache. Ledger is kept.</div></div>
+                        <button class="btn btn-danger" id="resetBtn">Reset</button>
+                    </div>
+                </div>
+            </section>
+        </aside>
+
+        <!-- ==============================================================
+             Main column
+             ============================================================== -->
+        <main class="main">
+
+            <!-- Mesh -->
+            <section class="card">
+                <div class="card-h">
+                    <h2><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="5" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M7.3 11 16.8 6M7.3 13l9.5 5"/></svg>Mesh network</h2>
+                    <div class="legend">
+                        <span><i style="background:var(--border-strong)"></i>idle</span>
+                        <span><i style="background:var(--packet)"></i>carrying packet</span>
+                        <span><i style="background:var(--settle)"></i>has internet</span>
+                    </div>
+                </div>
+                <svg class="mesh-svg" id="mesh" viewBox="0 0 780 310" role="img" aria-label="Mesh network of phones">
+                    <rect x="12" y="12" width="470" height="286" rx="14" fill="var(--zone-basement)" stroke="var(--border)" stroke-dasharray="4 5"/>
+                    <text class="zone-label" x="28" y="34">BASEMENT · NO SIGNAL</text>
+                    <rect x="496" y="12" width="140" height="286" rx="14" fill="var(--zone-street)" stroke="var(--border)" stroke-dasharray="4 5"/>
+                    <text class="zone-label" x="512" y="34">STREET · 4G</text>
+                    <g id="edges"></g>
+                    <g id="nodes"></g>
+                    <g id="server" class="server" transform="translate(708 150)">
+                        <rect class="server-box" x="-46" y="-40" width="92" height="80" rx="12"/>
+                        <g class="node-glyph" transform="translate(-12 -26)">
+                            <rect x="0" y="0" width="24" height="9" rx="2"/><rect x="0" y="12" width="24" height="9" rx="2"/>
+                            <circle cx="5" cy="4.5" r=".8"/><circle cx="5" cy="16.5" r=".8"/>
+                        </g>
+                        <text class="node-label" y="13">Backend</text>
+                        <text class="node-sub" y="28" id="serverSub">waiting</text>
+                    </g>
+                    <g id="fx"></g>
+                </svg>
+                <div class="packets" id="packets"></div>
+            </section>
+
+            <div class="split">
+                <!-- Balances -->
+                <section class="card">
+                    <div class="card-h">
+                        <h2><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10 12 4l9 6M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18"/></svg>Accounts</h2>
+                        <span class="chip" id="totalChip">total ₹0</span>
+                    </div>
+                    <div class="card-b" id="accounts" style="padding-top:6px;padding-bottom:6px"></div>
+                </section>
+
+                <!-- Activity -->
+                <section class="card">
+                    <div class="card-h">
+                        <h2><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 8L9 4l-3 8H2"/></svg>Activity</h2>
+                        <button class="btn btn-ghost" id="clearLog" style="height:28px;font-size:12px;padding:0 10px">Clear</button>
+                    </div>
+                    <div class="feed" id="feed" aria-live="polite"></div>
+                </section>
+            </div>
+
+            <!-- Ledger -->
+            <section class="card">
+                <div class="card-h">
+                    <h2><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>Transaction ledger</h2>
+                    <span class="chip">latest 20</span>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr>
+                            <th>#</th><th>Payment</th><th class="num">Amount</th><th>Status</th>
+                            <th class="num">Hops</th><th>Delivered by</th><th class="num">Offline → settled</th><th>Settled at</th>
+                        </tr></thead>
+                        <tbody id="ledger"></tbody>
+                    </table>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <footer>
+        HopSettle demo · mesh simulated in software ·
+        <a href="/h2-console" target="_blank" rel="noopener">H2 console</a> ·
+        <a href="/actuator/health" target="_blank" rel="noopener">health</a>
+    </footer>
+</div>
+
+<div class="toasts" id="toasts" aria-live="assertive"></div>
+
+<script>
+"use strict";
+
+/* ======================================================================
+   Helpers
+   ====================================================================== */
+const $ = (sel) => document.querySelector(sel);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const inr = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 });
+const inr0 = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
+const money = (v) => inr.format(Number(v || 0));
+const short = (id) => String(id).replace(/^phone-/, "");
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+async function api(path, opts = {}) {
+    const res = await fetch(path, {
+        headers: opts.body ? { "Content-Type": "application/json" } : undefined,
+        ...opts,
+    });
+    let data = null;
+    try { data = await res.json(); } catch (_) { /* empty body */ }
+    if (!res.ok) {
+        const err = new Error((data && data.message) || ("HTTP " + res.status));
+        err.data = data;
+        throw err;
+    }
+    return data;
+}
+
+async function busy(btn, fn) {
+    if (btn.disabled) return;
+    const html = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spin"></span>' + html.replace(/<svg[\s\S]*?<\/svg>/, "");
+    try { return await fn(); }
+    finally { btn.disabled = false; btn.innerHTML = html; }
+}
+
+/* ======================================================================
+   Theme
+   ====================================================================== */
+(function initTheme() {
+    let saved = null;
+    try { saved = localStorage.getItem("hopsettle-theme"); } catch (_) {}
+    const prefersLight = window.matchMedia("(prefers-color-scheme: light)").matches;
+    document.documentElement.dataset.theme = saved || (prefersLight ? "light" : "dark");
+    $("#themeBtn").addEventListener("click", () => {
+        const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+        document.documentElement.dataset.theme = next;
+        try { localStorage.setItem("hopsettle-theme", next); } catch (_) {}
+    });
+})();
+
+/* ======================================================================
+   Toasts & activity feed
+   ====================================================================== */
+function toast(title, msg, kind = "info") {
+    const el = document.createElement("div");
+    el.className = "toast " + kind;
+    el.innerHTML = `<div><b>${esc(title)}</b>${esc(msg || "")}</div>`;
+    $("#toasts").prepend(el);
+    setTimeout(() => { el.style.opacity = "0"; el.style.transition = "opacity .3s"; }, 3800);
+    setTimeout(() => el.remove(), 4200);
+}
+
+const ICONS = { info: "↗", ok: "✓", warn: "⟲", bad: "✕" };
+function logEvent(kind, text, detail) {
+    const feed = $("#feed");
+    const empty = feed.querySelector(".empty");
+    if (empty) empty.remove();
+    const el = document.createElement("div");
+    el.className = "ev new " + kind;
+    el.innerHTML = `<div class="ic">${ICONS[kind] || "•"}</div>
+        <div class="tx">${text}${detail ? `<small>${esc(detail)}</small>` : ""}</div>
+        <div class="tm">${new Date().toLocaleTimeString()}</div>`;
+    feed.prepend(el);
+    while (feed.children.length > 80) feed.lastElementChild.remove();
+}
+function emptyFeed() {
+    $("#feed").innerHTML = `<div class="empty">No activity yet. Compose a payment to start.</div>`;
+}
+$("#clearLog").addEventListener("click", emptyFeed);
+emptyFeed();
+
+/* ======================================================================
+   State
+   ====================================================================== */
+const state = {
+    devices: [],            // from /api/mesh/state
+    accounts: [],
+    prevBalances: {},
+    lastTxId: null,
+    rounds: 0,
+    uploaded: new Set(),    // short packet ids already delivered by a bridge
+    positions: {},          // deviceId -> {x, y}
+    lastJson: {},
+};
+
+/* ======================================================================
+   Mesh rendering
+   ====================================================================== */
+const SERVER = { x: 708, y: 150 };
+
+function sortDevices(devs) {
+    return [...devs].sort((a, b) => {
+        if (a.hasInternet !== b.hasInternet) return a.hasInternet ? 1 : -1;
+        if (a.deviceId === "phone-alice") return -1;
+        if (b.deviceId === "phone-alice") return 1;
+        return a.deviceId.localeCompare(b.deviceId);
+    });
+}
+
+function layout(devs) {
+    const off = devs.filter(d => !d.hasInternet);
+    const on = devs.filter(d => d.hasInternet);
+    const pos = {};
+    const cx = 247, cy = 150, rx = 165, ry = 82;
+    off.forEach((d, i) => {
+        const a = Math.PI + (i * 2 * Math.PI) / Math.max(off.length, 1);
+        pos[d.deviceId] = { x: Math.round(cx + rx * Math.cos(a)), y: Math.round(cy + ry * Math.sin(a)) };
+    });
+    on.forEach((d, i) => {
+        const step = 250 / (on.length + 1);
+        pos[d.deviceId] = { x: 566, y: Math.round(25 + step * (i + 1)) };
+    });
+    return pos;
+}
+
+function phoneGlyph() {
+    return `<g class="node-glyph" transform="translate(-7 -11)"><rect x="0" y="0" width="14" height="22" rx="3"/><path d="M5 18h4"/></g>`;
+}
+
+function renderMesh(devs) {
+    const sorted = sortDevices(devs);
+    const pos = layout(sorted);
+    state.positions = pos;
+
+    // Edges: every phone is in "Bluetooth range" of every other in this simulator.
+    let edges = "";
+    for (let i = 0; i < sorted.length; i++) {
+        for (let j = i + 1; j < sorted.length; j++) {
+            const a = pos[sorted[i].deviceId], b = pos[sorted[j].deviceId];
+            edges += `<line class="edge" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>`;
+        }
+    }
+    sorted.filter(d => d.hasInternet).forEach(d => {
+        const p = pos[d.deviceId];
+        edges += `<line class="uplink" x1="${p.x + 28}" y1="${p.y}" x2="${SERVER.x - 46}" y2="${SERVER.y}"/>`;
+    });
+    $("#edges").innerHTML = edges;
+
+    $("#nodes").innerHTML = sorted.map(d => {
+        const p = pos[d.deviceId];
+        const cls = ["node", d.hasInternet ? "online" : "", d.packetCount ? "holding" : ""].join(" ");
+        const ttl = d.packets && d.packets.length ? "TTL " + Math.min(...d.packets.map(x => x.ttl)) : (d.hasInternet ? "4G" : "offline");
+        return `<g class="${cls}" transform="translate(${p.x} ${p.y})">
+            <title>${esc(d.deviceId)} — ${d.packetCount} packet(s)${d.hasInternet ? " — has internet" : ""}</title>
+            <circle class="node-halo" r="38"/>
+            <circle class="node-ring" r="26"/>
+            ${phoneGlyph()}
+            <text class="node-label" y="44">${esc(short(d.deviceId))}</text>
+            <text class="node-sub" y="58">${esc(ttl)}</text>
+            ${d.packetCount ? `<g transform="translate(19 -19)"><circle class="badge-c" r="10"/><text class="badge-t">${d.packetCount}</text></g>` : ""}
+        </g>`;
+    }).join("");
+
+    // Distinct packets currently in the mesh
+    const byPacket = new Map();
+    for (const d of devs) for (const p of (d.packets || [])) {
+        const e = byPacket.get(p.id) || { id: p.id, holders: 0, minTtl: Infinity, maxTtl: -Infinity };
+        e.holders++; e.minTtl = Math.min(e.minTtl, p.ttl); e.maxTtl = Math.max(e.maxTtl, p.ttl);
+        byPacket.set(p.id, e);
+    }
+    const chips = [...byPacket.values()].map(p => {
+        const up = state.uploaded.has(p.id);
+        const ttl = p.minTtl === p.maxTtl ? `TTL ${p.minTtl}` : `TTL ${p.maxTtl}→${p.minTtl}`;
+        return `<span class="pchip ${up ? "uploaded" : ""}" title="${up ? "Already delivered by a bridge" : "In flight"}">
+            <b>${esc(p.id)}</b><span>on ${p.holders}/${devs.length} phones</span><span class="muted">${ttl}</span>${up ? "<span>✓ delivered</span>" : ""}
+        </span>`;
+    });
+    $("#packets").innerHTML = chips.length ? chips.join("") : `<span class="muted" style="font-size:12px">No packets in the mesh.</span>`;
+}
+
+function fly(from, to, cls = "", dur = 700) {
+    if (reduceMotion || !from || !to) return Promise.resolve();
+    const ns = "http://www.w3.org/2000/svg";
+    const c = document.createElementNS(ns, "circle");
+    c.setAttribute("r", "6");
+    c.setAttribute("class", "flying " + cls);
+    $("#fx").appendChild(c);
+    return new Promise(resolve => {
+        const t0 = performance.now();
+        function frame(t) {
+            const k = Math.min(1, (t - t0) / dur);
+            const e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+            c.setAttribute("cx", from.x + (to.x - from.x) * e);
+            c.setAttribute("cy", from.y + (to.y - from.y) * e);
+            if (k < 1) requestAnimationFrame(frame); else { c.remove(); resolve(); }
+        }
+        requestAnimationFrame(frame);
+    });
+}
+
+function flashServer(kind, label) {
+    const s = $("#server");
+    s.classList.remove("flash-ok", "flash-dup", "flash-bad");
+    void s.getBoundingClientRect();
+    s.classList.add("flash-" + kind);
+    $("#serverSub").textContent = label;
+    clearTimeout(flashServer.t);
+    flashServer.t = setTimeout(() => s.classList.remove("flash-ok", "flash-dup", "flash-bad"), 2200);
+}
+
+function holdings(devs) {
+    const m = {};
+    for (const d of devs) m[d.deviceId] = new Set((d.packets || []).map(p => p.id));
+    return m;
+}
+
+/* ======================================================================
+   Accounts, ledger, stats
+   ====================================================================== */
+const AVATAR = ["#0ea5e9", "#8b5cf6", "#f59e0b", "#10b981", "#ef4444", "#ec4899", "#14b8a6"];
+function avatarColor(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return AVATAR[h % AVATAR.length]; }
+
+function renderAccounts(accs) {
+    accs = [...accs].sort((a, b) => a.vpa.localeCompare(b.vpa));
+    const max = Math.max(1, ...accs.map(a => Number(a.balance)));
+    const total = accs.reduce((s, a) => s + Number(a.balance), 0);
+    $("#totalChip").textContent = "total " + inr0.format(total);
+
+    $("#accounts").innerHTML = accs.map(a => {
+        const prev = state.prevBalances[a.vpa];
+        const delta = prev === undefined ? 0 : Number(a.balance) - prev;
+        const deltaHtml = delta ? `<span class="delta show ${delta > 0 ? "pos" : "neg"}">${delta > 0 ? "+" : "−"}${money(Math.abs(delta))}</span>` : `<span class="delta">&nbsp;</span>`;
+        return `<div class="acct">
+            <div class="avatar" style="background:${avatarColor(a.vpa)}">${esc(a.holderName.charAt(0))}</div>
+            <div>
+                <div class="name">${esc(a.holderName)}</div>
+                <div class="vpa">${esc(a.vpa)}</div>
+                <div class="bar"><span style="width:${(Number(a.balance) / max) * 100}%"></span></div>
+            </div>
+            <div class="bal">${money(a.balance)}${deltaHtml}</div>
+        </div>`;
+    }).join("");
+
+    // Fade deltas after a few seconds, then adopt the new baseline.
+    const changed = accs.some(a => state.prevBalances[a.vpa] !== undefined && Number(a.balance) !== state.prevBalances[a.vpa]);
+    if (changed) {
+        clearTimeout(renderAccounts.t);
+        renderAccounts.t = setTimeout(() => document.querySelectorAll(".delta.show").forEach(d => d.classList.remove("show")), 4000);
+    }
+    accs.forEach(a => state.prevBalances[a.vpa] = Number(a.balance));
+}
+
+function fillSelects(accs) {
+    const s = $("#senderVpa"), r = $("#receiverVpa");
+    const sv = s.value, rv = r.value;
+    const opts = accs.map(a => `<option value="${esc(a.vpa)}">${esc(a.holderName)} · ${esc(a.vpa)}</option>`).join("");
+    if (s.dataset.sig === opts) return;
+    s.dataset.sig = opts;
+    s.innerHTML = opts; r.innerHTML = opts;
+    s.value = sv || accs[0]?.vpa || "";
+    r.value = rv || accs.find(a => a.vpa !== s.value)?.vpa || "";
+    syncReceiver();
+}
+function syncReceiver() {
+    const s = $("#senderVpa"), r = $("#receiverVpa");
+    [...r.options].forEach(o => o.disabled = o.value === s.value);
+    if (r.value === s.value) r.value = [...r.options].find(o => !o.disabled)?.value || "";
+}
+
+function duration(ms) {
+    if (!isFinite(ms) || ms < 0) return "—";
+    if (ms < 1000) return ms + " ms";
+    const s = ms / 1000;
+    if (s < 60) return s.toFixed(1) + " s";
+    const m = Math.floor(s / 60);
+    if (m < 60) return m + "m " + Math.round(s % 60) + "s";
+    return Math.floor(m / 60) + "h " + (m % 60) + "m";
+}
+
+function renderLedger(txs) {
+    const tb = $("#ledger");
+    if (!txs.length) {
+        tb.innerHTML = `<tr><td colspan="8" class="empty">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+            Nothing settled yet. Inject → gossip → upload.</td></tr>`;
+        state.lastTxId = 0;
+        return;
+    }
+    const prevMax = state.lastTxId;
+    tb.innerHTML = txs.map(t => {
+        const fresh = prevMax !== null && t.id > prevMax;
+        const lat = new Date(t.settledAt) - new Date(t.signedAt);
+        return `<tr class="${fresh ? "fresh" : ""}">
+            <td class="muted mono">${t.id}</td>
+            <td>${esc(t.senderVpa)}<span class="arrow">→</span>${esc(t.receiverVpa)}</td>
+            <td class="num"><b>${money(t.amount)}</b></td>
+            <td><span class="pill ${esc(t.status)}">${esc(t.status)}</span></td>
+            <td class="num">${t.hopCount}</td>
+            <td class="mono" style="font-size:12px">${esc(short(t.bridgeNodeId))}</td>
+            <td class="num">${duration(lat)}</td>
+            <td class="muted">${new Date(t.settledAt).toLocaleTimeString()}</td>
+        </tr>`;
+    }).join("");
+    state.lastTxId = Math.max(...txs.map(t => t.id));
+}
+
+function setStat(id, text) {
+    const el = $(id);
+    if (el.textContent !== text) {
+        el.textContent = text;
+        const card = el.closest(".stat");
+        card.classList.remove("bump"); void card.offsetWidth; card.classList.add("bump");
+    }
+}
+function renderStats(s) {
+    setStat("#sVolume", inr0.format(Number(s.settledVolume || 0)));
+    $("#sSettled").textContent = `${s.settledCount} payment${s.settledCount === 1 ? "" : "s"} settled`;
+    setStat("#sPackets", String(s.distinctPacketsInMesh));
+    $("#sCopies").textContent = `${s.packetCopiesInMesh} cop${s.packetCopiesInMesh === 1 ? "y" : "ies"} across phones`;
+    setStat("#sDup", String(s.uploadOutcomes.DUPLICATE_DROPPED));
+    setStat("#sInvalid", String(s.uploadOutcomes.INVALID));
+    setStat("#sRejected", String(s.rejectedCount));
+    setStat("#sCache", String(s.idempotencyCacheSize));
+}
+
+/* ======================================================================
+   Pipeline guidance
+   ====================================================================== */
+function renderSteps() {
+    const devs = state.devices;
+    const ids = new Set(devs.flatMap(d => (d.packets || []).map(p => p.id)));
+    const pending = [...ids].filter(id => !state.uploaded.has(id));
+    const bridgeHasPending = devs.some(d => d.hasInternet && (d.packets || []).some(p => !state.uploaded.has(p.id)));
+
+    let next = 1;
+    if (pending.length && !bridgeHasPending) next = 2;
+    else if (bridgeHasPending) next = 3;
+
+    [1, 2, 3].forEach(n => {
+        const el = $("#step" + n);
+        el.classList.toggle("next", n === next);
+        el.classList.toggle("done", n < next);
+    });
+    $("#roundChip").textContent = `${state.rounds} gossip round${state.rounds === 1 ? "" : "s"}`;
+    $("#replayBtn").disabled = !devs.some(d => d.hasInternet && (d.packets || []).some(p => state.uploaded.has(p.id)));
+}
+
+/* ======================================================================
+   Refresh loop
+   ====================================================================== */
+function changed(key, data) {
+    const s = JSON.stringify(data);
+    if (state.lastJson[key] === s) return false;
+    state.lastJson[key] = s;
+    return true;
+}
+
+async function refresh() {
+    try {
+        const [mesh, accs, txs, stats] = await Promise.all([
+            api("/api/mesh/state"), api("/api/accounts"), api("/api/transactions"), api("/api/stats"),
+        ]);
+        setConn(true);
+        state.devices = mesh.devices;
+        if (changed("mesh", mesh.devices)) renderMesh(mesh.devices);
+        if (changed("accs", accs)) { state.accounts = accs; fillSelects(accs); renderAccounts(accs); }
+        if (changed("txs", txs)) renderLedger(txs);
+        if (changed("stats", stats)) renderStats(stats);
+        renderSteps();
+    } catch (e) {
+        setConn(false);
+    }
+}
+
+function setConn(ok) {
+    const c = $("#conn");
+    c.classList.toggle("live", ok);
+    c.classList.toggle("down", !ok);
+    $("#connText").textContent = ok ? "Live" : "Server unreachable";
+}
+
+/* ======================================================================
+   Actions
+   ====================================================================== */
+function clearErrors() {
+    document.querySelectorAll(".ferr").forEach(e => e.textContent = "");
+    document.querySelectorAll(".input.err, .select.err").forEach(e => e.classList.remove("err"));
+}
+function showErrors(data, fallback) {
+    const fields = (data && data.fields) || {};
+    const map = { distinctParties: "receiverVpa" };
+    let shown = false;
+    for (const [k, msg] of Object.entries(fields)) {
+        const key = map[k] || k;
+        const box = document.querySelector(`.ferr[data-for="${key}"]`);
+        if (box) { box.textContent = msg; shown = true; document.getElementById(key)?.classList.add("err"); }
+    }
+    if (!shown) $('.ferr[data-for="_form"]').textContent = (data && data.message) || fallback;
+}
+
+$("#sendForm").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    clearErrors();
+    busy($("#sendBtn"), async () => {
+        const body = {
+            senderVpa: $("#senderVpa").value,
+            receiverVpa: $("#receiverVpa").value,
+            amount: $("#amount").value === "" ? null : Number($("#amount").value),
+            pin: $("#pin").value,
+        };
+        try {
+            const r = await api("/api/demo/send", { method: "POST", body: JSON.stringify(body) });
+            logEvent("info", `Packet <b class="mono">${esc(r.packetId.slice(0, 8))}</b> encrypted · ${money(body.amount)} ${esc(body.senderVpa)} → ${esc(body.receiverVpa)} · injected at <b>${esc(short(r.injectedAt))}</b>`,
+                "ciphertext " + r.ciphertextPreview);
+            toast("Packet injected", `Now on ${short(r.injectedAt)}'s phone. Run a gossip round next.`, "info");
+            await refresh();
+        } catch (e) {
+            showErrors(e.data, e.message);
+            toast("Couldn't send", e.message, "bad");
+        }
+    });
+});
+
+$("#gossipBtn").addEventListener("click", (ev) => busy(ev.currentTarget, async () => {
+    const before = holdings(state.devices);
+    const r = await api("/api/mesh/gossip", { method: "POST" });
+    state.rounds++;
+    const mesh = await api("/api/mesh/state");
+    const after = holdings(mesh.devices);
+
+    // Animate each new copy flying in from a phone that already had it.
+    const flights = [];
+    for (const [dst, set] of Object.entries(after)) {
+        for (const id of set) {
+            if (before[dst] && before[dst].has(id)) continue;
+            const src = Object.keys(before).find(k => k !== dst && before[k].has(id));
+            if (src) flights.push(fly(state.positions[src], state.positions[dst]));
+        }
+    }
+    await Promise.all(flights);
+    if (r.transfers) logEvent("info", `Gossip round ${state.rounds}: <b>${r.transfers}</b> packet cop${r.transfers === 1 ? "y" : "ies"} passed over Bluetooth`);
+    else logEvent("info", `Gossip round ${state.rounds}: nothing new to share (every in-range phone already has every packet)`);
+    await refresh();
+}));
+
+async function upload(isReplay) {
+    const bridges = state.devices.filter(d => d.hasInternet && d.packetCount);
+    if (!bridges.length) {
+        toast("Nothing to upload", "No bridge phone is holding a packet yet. Run a gossip round first.", "warn");
+        return;
+    }
+    await Promise.all(bridges.flatMap(b => (b.packets || []).map((p, i) =>
+        sleep(i * 120).then(() => fly(state.positions[b.deviceId], SERVER, "up", 650)))));
+
+    const r = await api("/api/mesh/flush", { method: "POST" });
+    // The pipeline reports outcome SETTLED even when the ledger row is REJECTED
+    // (insufficient funds), so look up the real ledger status by transaction id.
+    const ledger = await api("/api/transactions").catch(() => []);
+    const statusById = Object.fromEntries(ledger.map(t => [t.id, t.status]));
+    let ok = 0, dup = 0, bad = 0;
+    for (const res of r.results) {
+        state.uploaded.add(res.packetId);
+        if (res.outcome === "SETTLED" && statusById[res.transactionId] === "REJECTED") {
+            bad++;
+            logEvent("bad", `<b>REJECTED</b> · packet <span class="mono">${esc(res.packetId)}</span> · sender has insufficient funds · ledger #${res.transactionId}`);
+        } else if (res.outcome === "SETTLED") {
+            ok++;
+            logEvent("ok", `<b>SETTLED</b> · packet <span class="mono">${esc(res.packetId)}</span> via ${esc(short(res.bridgeNode))} · ledger #${res.transactionId}`);
+        } else if (res.outcome === "DUPLICATE_DROPPED") {
+            dup++;
+            logEvent("warn", `<b>DUPLICATE DROPPED</b> · packet <span class="mono">${esc(res.packetId)}</span> already settled. No money moved.`);
+        } else {
+            bad++;
+            logEvent("bad", `<b>INVALID</b> · packet <span class="mono">${esc(res.packetId)}</span>`, res.reason);
+        }
+    }
+    if (bad) flashServer("bad", `${bad} rejected`);
+    else if (ok) flashServer("ok", `${ok} settled`);
+    else flashServer("dup", `${dup} duplicate${dup === 1 ? "" : "s"}`);
+
+    if (ok) toast("Payment settled", `${ok} packet${ok === 1 ? "" : "s"} settled exactly once.`, "ok");
+    else if (dup) toast(isReplay ? "Replay blocked" : "Already settled", `${dup} duplicate${dup === 1 ? "" : "s"} dropped by the idempotency gate.`, "warn");
+    else if (bad) toast("Rejected", "See the activity feed for the reason.", "bad");
+    await refresh();
+}
+$("#flushBtn").addEventListener("click", (ev) => busy(ev.currentTarget, () => upload(false)));
+$("#replayBtn").addEventListener("click", (ev) => busy(ev.currentTarget, () => upload(true)));
+
+$("#forgeBtn").addEventListener("click", (ev) => busy(ev.currentTarget, async () => {
+    // Random bytes shaped like a real packet: 256 B RSA block + 12 B IV + ~120 B "ciphertext".
+    const bytes = crypto.getRandomValues(new Uint8Array(256 + 12 + 120));
+    const b64 = btoa(String.fromCharCode(...bytes));
+    const packet = { packetId: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()), ttl: 3, createdAt: Date.now(), ciphertext: b64 };
+    await fly({ x: 566, y: 290 }, SERVER, "", 600);
+    const r = await api("/api/bridge/ingest", {
+        method: "POST", body: JSON.stringify(packet),
+        headers: { "Content-Type": "application/json", "X-Bridge-Node-Id": "attacker", "X-Hop-Count": "1" },
+    });
+    flashServer(r.outcome === "INVALID" ? "bad" : "ok", r.outcome === "INVALID" ? "forgery rejected" : r.outcome);
+    logEvent(r.outcome === "INVALID" ? "bad" : "warn", `Forged packet from <b>attacker</b> → <b>${esc(r.outcome)}</b>`, r.reason || "");
+    toast(r.outcome === "INVALID" ? "Forgery rejected" : "Unexpected result", r.reason || r.outcome, r.outcome === "INVALID" ? "ok" : "bad");
+    await refresh();
+}));
+
+$("#resetBtn").addEventListener("click", (ev) => busy(ev.currentTarget, async () => {
+    await api("/api/mesh/reset", { method: "POST" });
+    state.rounds = 0;
+    state.uploaded.clear();
+    $("#serverSub").textContent = "waiting";
+    logEvent("warn", "Mesh and idempotency cache cleared. Ledger and balances kept.");
+    toast("Mesh reset", "All phones emptied.", "info");
+    await refresh();
+}));
+
+$("#senderVpa").addEventListener("change", syncReceiver);
+$("#swapBtn").addEventListener("click", () => {
+    const s = $("#senderVpa"), r = $("#receiverVpa");
+    const t = s.value; s.value = r.value; syncReceiver(); r.value = t;
+});
+document.querySelectorAll("[data-amt]").forEach(b => b.addEventListener("click", () => { $("#amount").value = b.dataset.amt; }));
+$("#pin").addEventListener("input", (e) => { e.target.value = e.target.value.replace(/\D/g, ""); });
+
+/* ======================================================================
+   Boot
+   ====================================================================== */
+api("/api/info").then(i => {
+    $("#fp").textContent = i.keyFingerprint;
+    $("#ver").textContent = "v" + i.version;
+}).catch(() => {});
+
+refresh();
+setInterval(() => { if (!document.hidden) refresh(); }, 3000);
+</script>
+</body>
+</html>
