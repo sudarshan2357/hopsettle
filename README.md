@@ -37,9 +37,11 @@ The concept is best described as **mesh-routed deferred settlement**: payment *i
 
 Three properties, each visible in the dashboard and covered by tests:
 
-1. **Confidentiality and integrity through untrusted carriers.** A payment passes through strangers' phones, and none of them can read it or change it without detection. *(Hybrid RSA-OAEP + AES-256-GCM encryption.)*
-2. **Exactly-once settlement.** If the same payment reaches the backend several times, even at the same instant through different bridge phones, money moves only once. *(Atomic claim on a hash of the packet.)*
+1. **Confidentiality and integrity through untrusted carriers.** A payment passes through strangers' phones, and none of them can read it or change it without the server detecting it. *(Hybrid RSA-OAEP + AES-256-GCM encryption.)*
+2. **Exactly-once settlement for honestly-forwarded packets.** If the same packet reaches the backend many times, even at the same instant through different bridge phones, money moves only once. *(Atomic claim on a hash of the packet.)*
 3. **Tampered, stale and replayed packets are rejected** before they touch the ledger. *(GCM authentication tag, a 24-hour freshness window, and the same idempotency claim.)*
+
+> **Known limits, stated up front.** These guarantees hold against honest carriers. A *malicious* carrier can still (a) re-encode a packet's base64 to dodge the duplicate check and settle it twice, and (b) craft a payment from any account, because the sender is not yet authenticated. Both are real gaps in the current code, explained in the [Roadmap](#roadmap) with their fixes. They are called out here rather than hidden.
 
 ---
 
@@ -52,9 +54,9 @@ A short reference to the main choices and the reason for each:
 | How do strangers carry a payment without reading it? | It is encrypted with the **server's public key**. Only the server has the private key. |
 | Why hybrid encryption instead of plain RSA? | RSA-2048 can encrypt at most ~190 bytes with OAEP-SHA256; the JSON payload is larger. So a random AES key encrypts the payload and RSA encrypts only that key. |
 | Why AES-**GCM**? | It is *authenticated* encryption. Changing even one bit makes decryption fail, so tampering is detected, not just hidden. |
-| How are duplicates stopped? | The server computes `SHA-256` of the ciphertext and atomically "claims" it (`ConcurrentHashMap.putIfAbsent`, the in-memory equivalent of Redis `SET NX`). Only the first claimer continues. |
+| How are duplicates stopped? | The server computes `SHA-256` of the ciphertext and atomically "claims" it (`ConcurrentHashMap.putIfAbsent`, the in-memory equivalent of Redis `SET NX`). Only the first claimer continues. This catches honest duplicates; see the caveat below. |
 | Why dedupe *before* decrypting? | RSA decryption is the expensive step. Duplicates are dropped before any crypto work is done. |
-| Why hash the ciphertext and not `packetId`? | `packetId` sits outside the encryption, so any relay can change it. The ciphertext can't be altered without breaking decryption. |
+| Why hash the ciphertext and not `packetId`? | `packetId` sits outside the encryption, so any relay can change it. Hashing the ciphertext is stronger, but not airtight: the hash is taken over the base64 *text*, and a malicious relay can re-pad it to the same bytes under a different hash (Roadmap #2). The robust key is the payload `nonce`. |
 | What stops a replay weeks later? | `signedAt` is *inside* the encrypted payload; packets older than 24 hours are rejected. Within 24 hours the idempotency claim catches the repeat. |
 | What if the cache fails? | The `transactions.packet_hash` column has a unique index, so the database refuses a second settlement of the same packet. |
 | What about two payments racing on one account? | `@Transactional` settlement plus `@Version` optimistic locking on `Account` prevents lost updates. |
@@ -284,11 +286,13 @@ return prev == null;  // true = first claimer, false = duplicate
 
 - **Not `packetId`:** it travels in plain view, so a malicious relay could give two copies of the same payment different IDs.
 - **Not the decrypted content:** that would require running expensive RSA decryption on every duplicate first. Dedupe happens *before* the costly work.
-- **The ciphertext works** because every copy in the mesh is a byte-for-byte copy of what the sender produced. Phones forward it; they never re-encrypt it. A genuinely new payment, even with the same amount and people, gets a new random AES key, IV and nonce, so its ciphertext and hash are different.
+- **The ciphertext works** for *honest* carriers, because every copy in the mesh is a byte-for-byte copy of what the sender produced. Phones forward it; they never re-encrypt it. A genuinely new payment, even with the same amount and people, gets a new random AES key, IV and nonce, so its ciphertext and hash are different.
 
 In production the `ConcurrentHashMap` would become Redis: `SET key NX EX 86400`. Same semantics, but shared across all server replicas.
 
 **Defense in depth:** `transactions.packet_hash` has a unique index. If the cache layer ever failed and two settlements tried to write the same hash, the database would reject the second.
+
+> **Known gap (Roadmap #2).** The hash is taken over the base64 **text**, not the decrypted bytes, and Java's `Base64` decoder accepts input whose `=` padding has been stripped. So a malicious relay can strip the padding: the altered string has a *different* SHA-256 (so neither the cache nor the unique index flags it) but decrypts to the *same* payment (so it settles again). That lets one payment settle twice, which breaks the exactly-once property against a hostile carrier. This was present in the original design. The fix is to hash the **decoded** bytes and add a unique constraint on the payload `nonce` (the one value a relay cannot change without breaking the GCM tag). The planned fix is tracked in the Roadmap.
 
 ### Problem 3: Replay attacks
 
