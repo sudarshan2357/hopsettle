@@ -11,6 +11,10 @@ This repository contains:
 
 The concept is best described as **mesh-routed deferred settlement**: payment *instructions* travel offline, and *settlement* happens once any carrier reaches the internet.
 
+![The HopSettle dashboard: stats, the compose form, the live mesh map with phones carrying encrypted packets, the attack lab, accounts and the transaction ledger.](docs/dashboard.png)
+
+*The live dashboard drives the whole flow — compose a payment, gossip it across the simulated phones, upload via the bridge, and watch it settle — plus an attack lab that shows replays, forgeries and impersonation being rejected.*
+
 ---
 
 ## Table of contents
@@ -572,6 +576,8 @@ Found during a review and since fixed, each with a regression test in `SecurityF
 | **Re-encoding bypassed dedupe** — hashing the base64 *text* let a re-padded packet settle twice. | Hash the **decoded bytes**, plus a **unique constraint on the nonce**. |
 | **A failed settlement could lose a payment** — the claim was never released on transient failure. | `IdempotencyService.release()` on retryable failures; DB unique-violations map to `DUPLICATE_DROPPED`. |
 | **Insufficient funds reported `SETTLED`.** | Ingest now returns a distinct `REJECTED` / `insufficient_funds`. |
+
+These close the exploitable holes, but the authentication fix is not the whole story: the server still generates the device keys itself rather than enrolling a real phone's key (**#9** below), and the PIN is still unverified (**#5**). Both are listed openly below.
 
 ### Still open (core logic)
 
